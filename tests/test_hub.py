@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from wechat_hub.hub import serve
 
@@ -92,6 +93,45 @@ class ReceiverTests(unittest.TestCase):
     def test_unavailable(self):
         self.item.update(sha256="", size=0)
         self.assertEqual(self.send(self.plan, self.commit)[0], {"missing": []})
+
+    def test_same_size_corruption_is_repaired(self):
+        self.send(self.plan, self.put, self.data, self.commit)
+        blob = self.root / "blobs" / self.sha
+        blob.write_bytes(b"x" * len(self.data))
+        replies = self.send(
+            {"op": "verify"},
+            self.check,
+            self.plan,
+            self.put,
+            self.data,
+            self.commit,
+            self.check,
+            {"op": "verify"},
+        )
+        self.assertEqual(replies[0]["corrupt"], 1)
+        self.assertEqual(replies[1], {"changed": ["one"]})
+        self.assertEqual(replies[2], {"missing": [self.sha]})
+        self.assertEqual(replies[-3], {"changed": []})
+        self.assertEqual(replies[-2]["corrupt"], 0)
+        self.assertEqual(blob.read_bytes(), self.data)
+
+    def test_hash_once_per_session(self):
+        from wechat_hub.verify import _matches
+
+        self.send(self.plan, self.put, self.data, self.commit)
+        with patch("wechat_hub.verify._matches", wraps=_matches) as matches:
+            self.send(self.check, self.check, self.plan, self.commit)
+            self.assertEqual(matches.call_count, 1)
+
+    def test_id_conflict_cannot_change_chat(self):
+        self.send(self.plan, self.commit)
+        other = dict(self.record, chat="other")
+        with self.assertRaises(ValueError):
+            self.send({"op": "plan", "records": [other]}, self.commit)
+        with closing(sqlite3.connect(self.root / "hub.sqlite3")) as db:
+            self.assertEqual(
+                db.execute("SELECT chat FROM messages").fetchall(), [("demo",)]
+            )
 
     def test_bad_frames(self):
         for commands in [

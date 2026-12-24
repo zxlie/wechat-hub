@@ -14,6 +14,10 @@ from pathlib import Path
 from . import auto, hub, transport
 
 
+class NoMatchingMessages(ValueError):
+    """The approved selection has no messages."""
+
+
 def save(path, data):
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
         json.dump(data, tmp)
@@ -37,7 +41,9 @@ def parser():
     setup.add_argument("--interval", type=int, default=300)
     setup.add_argument("--include-directory", action="store_true")
     commands.add_parser("pair").add_argument("--host", required=True)
-    commands.add_parser("verify")
+    commands.add_parser("verify").add_argument("--host", default="")
+    setup.add_argument("--pair", action="store_true")
+    setup.add_argument("--allow-empty", action="store_true")
     setup.add_argument("--auto", action="store_true")
     setup.add_argument("--authorized", required=True, action="store_true")
     commands.add_parser("auto").add_argument(
@@ -89,6 +95,7 @@ def run(home, cfg):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         start = int(time.time())
         save(status, dict(start=start, state="running"))
+        stats = {}
         try:
 
             def timeout(*_):
@@ -96,19 +103,30 @@ def run(home, cfg):
 
             signal.signal(signal.SIGALRM, timeout)
             signal.alarm(3600)
-            stats = transport.sync(home, cfg)
+            transport.sync(home, cfg, stats)
             state = "partial" if stats["unavailable"] or stats["deferred"] else "ok"
+            if not stats["messages"]:
+                state = "waiting"
             result = dict(start=start, finished=int(time.time()), state=state, **stats)
             save(status, result)
             return result
         except Exception as exc:
-            save(status, dict(start=start, state="failed", error=type(exc).__name__))
+            save(
+                status,
+                dict(
+                    start=start,
+                    finished=int(time.time()),
+                    state="failed",
+                    error=type(exc).__name__,
+                    **stats,
+                ),
+            )
             raise
         finally:
             signal.alarm(0)
 
 
-def preflight(source):
+def preflight(source, since=0, chats=None, include_directory=False):
     """Inspect only an explicit input. No persisted state, network or login job."""
     from .source import batches
 
@@ -118,17 +136,31 @@ def preflight(source):
         "requires_sender_remote_login": False,
         "source": "required",
         "sample_records": 0,
+        "messages": 0,
         "automatic_updates": "unverified",
     }
     if source is None:
         return result
     with tempfile.TemporaryDirectory() as tmp:
-        rows = batches(source.expanduser().absolute(), 0, [], Path(tmp) / "probe.db")
+        rows = batches(
+            source.expanduser().absolute(),
+            since,
+            chats or [],
+            Path(tmp) / "probe.db",
+            include_directory,
+        )
         try:
-            count = len(next(rows, []))
+            count = 0
+            for batch in rows:
+                count = count or len(batch)
+                result["messages"] += sum(
+                    not r["id"].startswith("directory:") for r in batch
+                )
         finally:
             rows.close()
-    result.update(source="readable" if count else "empty", sample_records=count)
+    result.update(
+        source="readable" if result["messages"] else "empty", sample_records=count
+    )
     return result
 
 
@@ -146,6 +178,9 @@ def main(args):
     if args.action == "verify":
         from .verify import verify
 
+        if args.host:
+            with transport.session(home, args.host) as call:
+                return call("verify")
         return verify(home / "hub")
     if args.action == "receive":
         hub.serve(home / "hub", sys.stdin.buffer, sys.stdout.buffer)
@@ -165,6 +200,10 @@ def main(args):
     config = home / "config.json"
     status = home / "status.json"
     if args.action == "init":
+        if args.auto and sys.platform != "darwin":
+            raise RuntimeError("Login agents require macOS")
+        if args.auto:
+            auto.manage("status", home, args.interval)
         source = args.source.expanduser().resolve(strict=True)
         if not source.is_dir() or args.interval < 60 or (args.history_hours or 0) < 0:
             raise ValueError("Invalid source or schedule")
@@ -186,7 +225,16 @@ def main(args):
             host=args.host,
             include_directory=args.include_directory,
         )
+        selected = preflight(
+            source, cfg["since"], cfg["chats"], cfg["include_directory"]
+        )
+        if not selected["messages"] and not args.allow_empty:
+            raise NoMatchingMessages()
+        if args.pair:
+            transport.install_receiver(home, args.host)
         result = run(home, cfg)
+        if not result["messages"] and not args.allow_empty:
+            raise NoMatchingMessages()
         with config.open("x") as out:
             json.dump(cfg, out)
         if args.auto:
@@ -201,12 +249,12 @@ def main(args):
         return run(home, cfg)
     if args.action == "doctor":
         root = Path(cfg["source"])
-        from .source import batches
-
-        sample = next(batches(root, cfg["since"], cfg["chats"], home / "cache.db"), [])
+        info = preflight(
+            root, cfg["since"], cfg["chats"], cfg.get("include_directory", False)
+        )
         with transport.session(home, cfg["host"]) as call:
             call("check", items={})
-        return {"receiver": "ok", "sample_records": len(sample), "source": "readable"}
+        return dict(info, receiver="ok")
     return {
         "auto": auto.manage("status", home, cfg["interval"]),
         "last": json.loads(status.read_text()) if status.exists() else None,
@@ -220,7 +268,11 @@ if __name__ == "__main__":
         output = main(args)
         if output is not None:
             print(json.dumps(output, ensure_ascii=False))
-            if args.action == "preflight" and not output["sample_records"]:
+            if args.action in ("preflight", "doctor") and not output["messages"]:
+                sys.exit(2)
+            if args.action == "verify" and any(
+                output[k] for k in ("missing", "corrupt", "unavailable")
+            ):
                 sys.exit(2)
     except Exception as exc:
         print(

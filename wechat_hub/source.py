@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import stat
+import tempfile
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -50,8 +51,8 @@ def _mirror_id(row):
     return json.dumps([str(value) for value in parts], separators=(",", ":"))
 
 
-def _mirror_rows(conn, root):
-    media = {}
+def _mirror_rows(conn, root, stage):
+    stage.execute("CREATE TABLE links(id TEXT PRIMARY KEY, media TEXT NOT NULL)")
     manifest = root / "media.jsonl"
     if manifest.is_symlink():
         raise ValueError("Media manifest cannot be a symlink")
@@ -66,15 +67,20 @@ def _mirror_rows(conn, root):
                 ):
                     raise ValueError("Invalid mirror media record")
                 key = _mirror_id(link)
-                if key in media:
-                    raise ValueError("Duplicate mirror media record")
-                media[key] = link["media"]
+                try:
+                    stage.execute(
+                        "INSERT INTO links VALUES (?, ?)",
+                        (key, json.dumps(link["media"])),
+                    )
+                except sqlite3.IntegrityError as exc:
+                    raise ValueError("Duplicate mirror media record") from exc
     for row in conn.execute("""
         SELECT source_db, source_table, source_key, chat_id, create_time, kind,
                sender_id, content_text FROM v_messages
         WHERE chat_id IS NOT NULL AND trim(chat_id) <> ''
     """):
         key = _mirror_id(row)
+        linked = stage.execute("SELECT media FROM links WHERE id=?", (key,)).fetchone()
         text = row["content_text"] or ""
         if row["sender_id"]:
             text = f"{row['sender_id']}: {text}"
@@ -84,11 +90,11 @@ def _mirror_rows(conn, root):
             "time": row["create_time"],
             "kind": str(row["kind"]),
             "text": text,
-            "media": media.get(key, []),
+            "media": json.loads(linked[0]) if linked else [],
         }
 
 
-def _rows(root):
+def _rows(root, stage):
     paths = [
         root / name for name in ("messages.jsonl", "messages.sqlite3", "mirror.sqlite3")
     ]
@@ -116,7 +122,7 @@ def _rows(root):
         conn.execute("PRAGMA trusted_schema=OFF")
         conn.row_factory = sqlite3.Row
         if db.name == "mirror.sqlite3":
-            yield from _mirror_rows(conn, root)
+            yield from _mirror_rows(conn, root, stage)
             return
         for row in conn.execute("SELECT id,chat,time,kind,text,media FROM messages"):
             record = dict(row)
@@ -174,7 +180,7 @@ def _directory_rows(root):
                     or not isinstance(item.get("id"), str)
                     or not item["id"]
                     or not isinstance(item.get("text"), str)
-                    or type(item.get("time", 0)) is not int
+                    or not _valid_time(item.get("time", 0))
                 ):
                     raise ValueError("Invalid directory record")
                 yield {
@@ -187,21 +193,48 @@ def _directory_rows(root):
                 }
 
 
+def _valid_time(value):
+    return type(value) is int and 0 <= value < 2**63
+
+
+def _stage(stage, row):
+    try:
+        # Store selected records in a disposable DB, never in the persistent hash cache.
+        payload = json.dumps(row, separators=(",", ":"))
+        if len(payload) > 31 * 1024 * 1024:
+            raise ValueError("Message exceeds protocol limit")
+        stage.execute("INSERT INTO records VALUES (?, ?)", (row["id"], payload))
+    except sqlite3.IntegrityError as exc:
+        raise ValueError("Duplicate export ID") from exc
+
+
 def batches(root: Path, since: int, chats: list, cache: Path, include_directory=False):
-    """Yield at most 100 records per batch. Empty chat filter allows all chats."""
+    """Validate the whole selection before sending it, in bounded batches."""
+    if (
+        not _valid_time(since)
+        or not isinstance(chats, (tuple, list))
+        or not all(isinstance(chat, str) and chat for chat in chats)
+    ):
+        raise ValueError("Invalid export scope")
     allowed = set(chats)
     cache.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if cache.is_symlink():
         raise ValueError("Unexpected cache symlink")
-    with closing(sqlite3.connect(str(cache))) as conn:
+    with (
+        tempfile.TemporaryDirectory(dir=cache.parent) as tmp,
+        closing(sqlite3.connect(str(Path(tmp) / "selection.db"))) as stage,
+        closing(sqlite3.connect(str(cache))) as conn,
+    ):
+        stage.execute(
+            "CREATE TABLE records(id TEXT PRIMARY KEY, payload TEXT NOT NULL)"
+        )
         conn.execute(
             "CREATE TABLE IF NOT EXISTS hashes(stamp TEXT PRIMARY KEY, digest TEXT)"
         )
-        batch = []
-        for row in _rows(root):
+        for row in _rows(root, stage):
             if (
                 not isinstance(row, dict)
-                or type(row.get("time")) is not int
+                or not _valid_time(row.get("time"))
                 or not all(
                     isinstance(row.get(k), str) and row[k]
                     for k in ("id", "chat", "kind")
@@ -214,7 +247,8 @@ def batches(root: Path, since: int, chats: list, cache: Path, include_directory=
                 raise ValueError("The directory: prefix is reserved for metadata")
             if row["time"] < since or (allowed and row["chat"] not in allowed):
                 continue
-            batch.append(
+            _stage(
+                stage,
                 {
                     "id": row["id"],
                     "chat": row["chat"],
@@ -224,21 +258,22 @@ def batches(root: Path, since: int, chats: list, cache: Path, include_directory=
                     "media": [
                         _describe(root, path, conn) for path in row.get("media", [])
                     ],
-                }
+                },
             )
-            if len(batch) == 100:
-                conn.commit()
-                yield batch
-                batch = []
         if include_directory:
             for row in _directory_rows(root):
                 if allowed and row["chat"] not in allowed:
                     continue
-                batch.append(row)
-                if len(batch) == 100:
-                    conn.commit()
-                    yield batch
-                    batch = []
+                _stage(stage, row)
+        conn.commit()
+        batch = []
+        size = 0
+        for (payload,) in stage.execute("SELECT payload FROM records ORDER BY rowid"):
+            if batch and (len(batch) == 100 or size + len(payload) > 31 * 1024 * 1024):
+                yield batch
+                batch = []
+                size = 0
+            batch.append(json.loads(payload))
+            size += len(payload)
         if batch:
-            conn.commit()
             yield batch

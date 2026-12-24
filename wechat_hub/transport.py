@@ -11,7 +11,7 @@ from pathlib import Path
 from .source import batches, open_media
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = "v0.1.1"
+RELEASE = "v0.2.1"
 REMOTE = (
     f'cd "$HOME/.local/share/wechat-hub/{RELEASE}" && python3 -B -m wechat_hub receive'
 )
@@ -69,7 +69,7 @@ def session(home, host):
                     proc.stdin.write(data)
                     left -= len(data)
             proc.stdin.flush()
-            line = proc.stdout.readline(1024 * 1024)
+            line = proc.stdout.readline(32 * 1024 * 1024)
             if not line.endswith(b"\n"):
                 raise ConnectionError("Receiver unavailable")
             return json.loads(line)
@@ -83,9 +83,13 @@ def session(home, host):
                 proc.kill()
 
 
-def sync(home, cfg):
+def sync(home, cfg, stats=None):
     root = Path(cfg["source"])
-    stats = dict(scanned=0, accepted=0, uploaded=0, unavailable=0, deferred=0)
+    if stats is None:
+        stats = {}
+    stats.update(
+        scanned=0, messages=0, accepted=0, uploaded=0, unavailable=0, deferred=0
+    )
     pending = set()
     uploads = []
     with session(home, cfg["host"]) as call:
@@ -97,6 +101,9 @@ def sync(home, cfg):
             cfg.get("include_directory", False),
         ):
             stats["scanned"] += len(group)
+            stats["messages"] += sum(
+                not r["id"].startswith("directory:") for r in group
+            )
             fingerprints = {
                 r["id"]: hashlib.sha256(encode(r)).hexdigest() for r in group
             }
@@ -120,6 +127,7 @@ def sync(home, cfg):
                     ]
                 )
                 pending.update(missing)
+                stats["deferred"] = len(pending)
 
     # Reuse the original selection even if the producer publishes another snapshot.
     if pending:
@@ -144,6 +152,7 @@ def sync(home, cfg):
                                 raise RuntimeError("Media not stored")
                             stats["uploaded"] += 1
                         pending.remove(digest)
+                        stats["deferred"] = len(pending)
                 if call("commit")["accepted"] != len(records):
                     raise RuntimeError("Incomplete media batch")
     stats["deferred"] = len(pending)

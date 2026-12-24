@@ -1,0 +1,34 @@
+name: Tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+        python: ['3.9', '3.13']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -B -m unittest discover -v
+      - run: python -B -m wechat_hub demo
+      - name: Test SSH pairing and remote verification on loopback
+        if: runner.os == 'Linux' && matrix.python == '3.13'
+        run: |
+          if ! test -x /usr/sbin/sshd; then
+            cd "$RUNNER_TEMP"
+            apt-get download openssh-server
+            dpkg-deb -x openssh-server_*.deb ssh-test
+            export SSHD="$RUNNER_TEMP/ssh-test/usr/sbin/sshd"
+            cd "$GITHUB_WORKSPACE"
+          fi
+          python -B tests/ssh_smoke.py

@@ -66,7 +66,7 @@ class EndToEnd(unittest.TestCase):
     def test_simulated_ssh_transport(self):
         # Execute the real receiver command with an isolated remote HOME.
         remote = self.base / "remote"
-        dest = remote / ".local/share/wechat-hub/v0.1.1"
+        dest = remote / ".local/share/wechat-hub/v0.2.1"
         dest.parent.mkdir(parents=True)
         dest.symlink_to(Path(__file__).resolve().parents[1])
         ssh = self.base / "ssh"
@@ -109,3 +109,67 @@ class EndToEnd(unittest.TestCase):
     def test_demo(self):
         self.assertEqual(self.cli("demo")["repeat"]["uploaded"], 0)
         self.assertFalse(self.home.exists())
+
+    def test_scope_mismatch_stops_before_pair(self):
+        self.write([dict(id="one", time=1, chat="group", kind="text")])
+        ssh = self.base / "ssh"
+        ssh.write_text('#!/bin/sh\ntouch "$HOME/contacted"\nexit 1\n')
+        ssh.chmod(0o700)
+        self.env["PATH"] = str(self.base) + os.pathsep + self.env["PATH"]
+        error = self.cli(
+            *self.args, "--chat", "absent", "--host", "example", "--pair", ok=False
+        )
+        self.assertIn("NoMatchingMessages", error)
+        self.assertFalse((self.base / "contacted").exists())
+        self.assertFalse((self.home / "config.json").exists())
+        self.assertEqual(
+            self.cli(*self.args, "--chat", "absent", "--allow-empty")["state"],
+            "waiting",
+        )
+
+    def test_corruption_fails_audit_then_recovers(self):
+        self.write([dict(id="one", time=1, chat="a", kind="image", media=["media/a"])])
+        (self.src / "media/a").write_bytes(b"good")
+        self.cli(*self.args, "--all-chats")
+        blob = next((self.home / "hub/blobs").iterdir())
+        blob.write_bytes(b"oops")
+        self.cli("verify", ok=False)
+        self.assertEqual(self.cli("sync")["uploaded"], 1)
+        self.assertEqual(blob.read_bytes(), b"good")
+        self.assertEqual(self.cli("verify")["corrupt"], 0)
+
+    def test_interrupted_batch_replay(self):
+        from contextlib import contextmanager
+        from unittest.mock import patch
+
+        from wechat_hub import __main__, transport
+
+        self.write([dict(id=str(i), time=1, chat="a", kind="text") for i in range(101)])
+        self.home.mkdir(mode=0o700)
+        cfg = dict(source=str(self.src), host="", since=0, chats=[])
+        original = transport.session
+
+        @contextmanager
+        def flaky(home, host):
+            with original(home, host) as call:
+                checks = 0
+
+                def interrupt(op, **kw):
+                    nonlocal checks
+                    if op == "check":
+                        checks += 1
+                        if checks == 2:
+                            raise ConnectionError()
+                    return call(op, **kw)
+
+                yield interrupt
+
+        with (
+            patch.object(transport, "session", flaky),
+            self.assertRaises(ConnectionError),
+        ):
+            __main__.run(self.home, cfg)
+        status = json.loads((self.home / "status.json").read_text())
+        self.assertEqual((status["state"], status["accepted"]), ("failed", 100))
+        self.assertEqual(transport.sync(self.home, cfg)["accepted"], 1)
+        self.assertEqual(self.cli("verify")["records"], 101)

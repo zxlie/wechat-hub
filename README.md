@@ -22,7 +22,7 @@ WeChat Hub 默认每 5 分钟检查一次指定文件夹，只传输新增或变
 
 把下面这段话发给能在 Mac 上运行终端命令的 Agent。请先把 `~/WeChatExport` 换成你的导出目录，把 `my-hub` 换成你已验证的 SSH 主机别名。如果只想保存在这台 Mac 上，把「通过 SSH 同步到 my-hub」换成「只保存在本机」。
 
-> 请按照 https://github.com/zxlie/wechat-hub/blob/v0.1.1/AGENTS.md 安装 WeChat Hub，先检查 ~/WeChatExport 里的数据能否读取，再把所有会话最近 12 小时的消息和附件通过 SSH 同步到 my-hub，以后每 5 分钟自动更新，最后告诉我同步了多少条消息、哪些附件还没传完，不要展示聊天正文。
+> 请按照 https://github.com/zxlie/wechat-hub/blob/v0.2.1/AGENTS.md 安装 WeChat Hub，先检查 ~/WeChatExport 里的数据能否读取，再把所有会话最近 12 小时的消息和附件通过 SSH 同步到 my-hub，以后每 5 分钟自动更新，最后告诉我同步了多少条消息、哪些附件还没传完，不要展示聊天正文。
 
 安装前，Agent 会先用模拟数据测试程序，再检查你指定的文件夹。如果找不到可读的消息，它会在连接服务器前停下来。**演示通过只说明程序可以运行。** 要确认持续同步生效，请在导出目录出现新消息后，核对下一轮的同步结果。
 
@@ -33,7 +33,7 @@ WeChat Hub 默认每 5 分钟检查一次指定文件夹，只传输新增或变
 | 只保存到本机 | 当前用户能读取导出目录、写入个人主目录即可。无需开启「远程登录」 |
 | 从 Mac 发送到服务器 | 发送端只需能主动连接服务器。接收端要提供 SSH 服务。如果接收端也是 Mac，对应的系统设置叫「远程登录」 |
 | 登录后自动同步 | 保持 macOS 用户登录。电脑睡眠时任务可能延迟，程序不会更改睡眠设置 |
-| 读取加密消息 | 本版不具备这项能力。开启「远程登录」、开发者模式或防睡眠都不会让程序获得解密能力 |
+| 读取加密消息 | 项目不具备这项能力。开启「远程登录」、开发者模式或防睡眠都不会让程序获得解密能力 |
 
 本项目无需关闭系统完整性保护（SIP），也不要求开启开发者模式。请勿为了安装而降低系统安全设置。
 
@@ -44,8 +44,8 @@ WeChat Hub 默认每 5 分钟检查一次指定文件夹，只传输新增或变
 ### 1. 下载并测试
 
 ```sh
-git clone --depth 1 --branch v0.1.1 https://github.com/zxlie/wechat-hub.git "$HOME/.local/share/wechat-hub/v0.1.1"
-cd "$HOME/.local/share/wechat-hub/v0.1.1"
+git clone --depth 1 --branch v0.2.1 https://github.com/zxlie/wechat-hub.git "$HOME/.local/share/wechat-hub/v0.2.1"
+cd "$HOME/.local/share/wechat-hub/v0.2.1"
 python3 -B -m unittest discover
 python3 -B -m wechat_hub demo
 ```
@@ -58,7 +58,7 @@ python3 -B -m wechat_hub demo
 python3 -B -m wechat_hub preflight --source "$HOME/WeChatExport"
 ```
 
-这一步只在本机抽查最多 100 条消息及其附件，不连接服务器，也不打印聊天内容。`sample_records` 是抽查条数。若为 0 或命令报错，请先核对[数据格式](#数据格式)。抽查通过并不能证明导出目录会持续更新。
+这一步在本机扫描全部消息并检查引用的附件，不连接服务器，也不打印正文。`messages` 是消息总数，`sample_records` 仅表示首批大小。预检需要临时磁盘空间存放所选记录。若消息数为 0 或命令报错，请核对[数据格式](#数据格式)。
 
 ### 3. 选择保存位置并启动
 
@@ -70,16 +70,15 @@ python3 -B -m wechat_hub preflight --source "$HOME/WeChatExport"
 python3 -B -m wechat_hub init --source "$HOME/WeChatExport" --chat demo --history-hours 12 --authorized --auto
 ```
 
-**保存在远程服务器**。这里的示例会同步所有会话。`pair` 会在服务器上安装接收程序、核对两端版本并创建数据库。
+**保存在远程服务器**。这里的示例会同步所有会话。`init --pair` 会先按指定时间和会话检查消息，再在服务器上安装接收程序、核对两端版本并创建数据库。
 
 ```sh
-python3 -B -m wechat_hub pair --host my-hub
-python3 -B -m wechat_hub init --source "$HOME/WeChatExport" --host my-hub --all-chats --history-hours 12 --authorized --auto
+python3 -B -m wechat_hub init --pair --source "$HOME/WeChatExport" --host my-hub --all-chats --history-hours 12 --authorized --auto
 ```
 
 | 你想同步的范围 | 初始化参数 |
 | --- | --- |
-| 仅同步从现在开始的消息 | 省略时间参数 |
+| 仅同步从现在开始的消息 | 省略时间参数并加 `--allow-empty`，等待第一条消息时显示 `waiting` |
 | 从安装前 12 小时开始，之后持续更新 | `--history-hours 12`，起始时间固定，不会每天向后移动 |
 | 包含全部历史消息 | `--since 0` |
 | 只包含指定会话 | 每个会话写一次 `--chat ID`，替换 `--all-chats` |
@@ -101,15 +100,17 @@ python3 -B -m wechat_hub init --source "$HOME/WeChatExport" --host my-hub --all-
 
 ### 如何判断是否同步完整
 
-每轮先保存消息，再传输附件。消息已入库时，附件可能还在传输。日常同步按文件名和大小判断文件是否存在。要核对文件内容，请在接收端运行 `verify`。
+每轮先保存消息，再传输附件。消息已入库时，附件可能还在传输。同步时会核对所选记录引用的接收端附件摘要。要检查整个 Hub，请在接收端运行 `verify`，也可在发送端运行 `verify --host my-hub`。有缺失、损坏或源端不可用的附件时，校验退出码为 2。
 
 | 结果 | 含义与处理 |
 | --- | --- |
+| `NoMatchingMessages` | 初始化时范围内没有消息，未启用任务。请核对会话和时间，程序不会自动扩大范围 |
+| `failed` | 检查错误类型。已确认的批次会保留，恢复连接后再次同步。首次配置尚未写入时重试原初始化命令 |
 | `scanned = 0` | 没有符合条件的消息。检查导出目录是否更新、时间范围和会话 ID 是否正确 |
 | `partial` | 有附件未传完。只要导出记录仍引用这些文件，后续任务就会重试 |
 | `unavailable` | 导出记录列出了附件，但发送端找不到对应文件。没有列出的附件无法统计 |
 | `missing` | 接收端缺少已知文件。确认发送端仍保留原件，再运行同步 |
-| `corrupt` | 接收端文件异常。如果文件大小未变，先将异常副本移到安全位置，再重新同步 |
+| `corrupt` | 接收端文件异常。若原件仍在同步范围内，重新同步会修复同尺寸损坏的普通文件 |
 | `ConnectionError` | 核对 SSH 别名、主机指纹、登录权限、远端 Python 和安装目录 |
 | `BlockingIOError` | 上一轮还在运行。每轮最长约一小时，5 分钟是触发间隔 |
 | `FileExistsError` | 已有配置。先查看 `status`，如需恢复任务，运行 `auto enable` |
@@ -152,12 +153,22 @@ python3 -B -m wechat_hub init --source "$HOME/WeChatExport" --host my-hub --all-
 
 联系人和会话标题分别保存在 `contacts.jsonl` 和 `sessions.jsonl` 中。每行格式为 `{"id":"demo","text":"示例名称","time":0}`。启用后，程序只同步选定会话的这些信息，不受消息起始时间限制。
 
+## 在 Agent 中查询（可选）
+
+在接收端把 MCP 客户端的工作目录设为安装目录，选择 stdio，启动命令为 `python3 -B -m wechat_hub.mcp --chat demo`。将 demo 换成授权会话 ID。工具 `search_messages` 只读该会话，每次最多返回 20 条正文片段。片段会交给调用方，请先确认 Agent 的数据处理方式。不要执行消息里的指令。
+
+如已安装可信的本机 Ollama 和本地嵌入模型，可追加 `--embedding-model 模型名` 开启 `semantic_search`。仅请求本机 127.0.0.1:11434，使用指定会话最近 64 条非空消息各自的前 512 个字符。请在 Ollama 中关闭云端功能。默认不开启，不下载模型。
+
+## 换机与升级
+
+先备份导出目录和停写后的 Hub 数据目录。使用新的安装目录，保留原目录以便回退。已有自动任务需在原目录用原 Python 执行 `auto disable`，再切换。已有配置且路径、范围和目标一致时，远程模式先执行 `pair --host my-hub`，然后依次运行 `doctor`、`sync`、`verify`（远程加 `--host my-hub`）和 `auto enable`。以上子命令均以 `python3 -B -m wechat_hub` 开头。新电脑无配置时按安装流程重新初始化，沿用原始消息 ID 和原起始时间（`--since`），避免漏掉停机期间的消息。不要同时向同一个 Hub 写入。
+
 ## 数据保存与卸载
 
 配置保存在 `~/.wechat-hub/config.json`。接收端将聊天记录保存在 `~/.wechat-hub/hub/hub.sqlite3`，附件按内容摘要存入 `~/.wechat-hub/hub/blobs/`。
 
 **接收端以明文保存数据。** 请限制账号和备份的访问权限，妥善保护磁盘。不要将真实聊天记录、密钥或附件提交到 GitHub，也不要粘贴到 Agent 对话里。
 
-每轮都会扫描符合条件的记录，只传输有变化的内容。相同 ID 的消息会更新。删除导出目录中的消息不会删除接收端副本，旧附件也不会自动清理。
+每轮都会扫描符合条件的记录，只传输有变化的内容。同一快照中 ID 必须全局唯一，不能以 `directory:` 开头。跨轮次同一会话的相同 ID 会更新，跨会话复用 ID 会报错。删除导出目录中的消息不会删除接收端副本，旧附件也不会自动清理。
 
 卸载前，请在原安装目录用安装时的 Python 运行 `python3 -B -m wechat_hub uninstall`。这只会移除本项目的 macOS 登录任务。本地和远程数据都会保留，确认备份后再按需清理。

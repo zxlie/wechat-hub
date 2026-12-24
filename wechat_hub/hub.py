@@ -91,7 +91,7 @@ def _store(reader, blobs, digest, remaining):
             temp.unlink(missing_ok=True)
 
 
-def _changed(db, blobs, items):
+def _changed(db, matches, items):
     _require(isinstance(items, dict))
     for key, digest in items.items():
         _require(key and isinstance(digest, str) and HASH.fullmatch(digest))
@@ -101,7 +101,7 @@ def _changed(db, blobs, items):
         if not row or row[0] != digest:
             yield key
         elif any(
-            item["sha256"] and not _present(blobs / item["sha256"], item["size"])
+            item["sha256"] and not matches(item["sha256"], item["size"])
             for item in json.loads(row[1])
         ):
             yield key
@@ -111,25 +111,44 @@ def _commit(db, records):
     with db:
         for record in records:
             packed = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
-            db.execute(
+            result = db.execute(
                 """INSERT INTO messages(id,chat,time,kind,text,media,fingerprint)
                 VALUES (:id,:chat,:time,:kind,:text,:media,:fingerprint)
-                ON CONFLICT(id) DO UPDATE SET chat=excluded.chat, time=excluded.time,
+                ON CONFLICT(id) DO UPDATE SET time=excluded.time,
                 kind=excluded.kind, text=excluded.text, media=excluded.media,
-                fingerprint=excluded.fingerprint""",
+                fingerprint=excluded.fingerprint WHERE messages.chat=excluded.chat""",
                 {
                     **record,
                     "media": json.dumps(record["media"]),
                     "fingerprint": hashlib.sha256(packed).hexdigest(),
                 },
             )
+            _require(result.rowcount == 1)
 
 
 def serve(root: Path, reader: BinaryIO, writer: BinaryIO) -> None:
     """Read newline-delimited JSON, interleaved with raw bytes after put."""
+    from .verify import _matches, verify
+
     blobs = root / "blobs"
     _directory(root)
     _directory(blobs)
+    checked = {}
+
+    def matches(digest, size):
+        _require(HASH.fullmatch(digest))
+        if not _present(blobs / digest, size):
+            return False
+        info = (blobs / digest).lstat()
+        stamp = (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, size)
+        if digest not in checked or checked[digest][0] != stamp:
+            directory = os.open(blobs, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                checked[digest] = stamp, _matches(directory, digest, size)
+            finally:
+                os.close(directory)
+        return checked[digest][1]
+
     database = root / "hub.sqlite3"
     for suffix in ("", "-wal", "-shm", "-journal"):
         _present(root / (database.name + suffix), 0)
@@ -146,14 +165,19 @@ def serve(root: Path, reader: BinaryIO, writer: BinaryIO) -> None:
             _require(isinstance(request, dict))
             op = request.get("op")
             if op == "check" and pending is None:
-                reply = {"changed": list(_changed(db, blobs, request.get("items")))}
+                reply = {"changed": list(_changed(db, matches, request.get("items")))}
+            elif op == "verify" and pending is None:
+                reply = verify(root)
             elif op == "plan" and pending is None:
                 pending = request.get("records")
                 sizes = _validate(pending)
+                for record in pending:
+                    existing = db.execute(
+                        "SELECT chat FROM messages WHERE id=?", (record["id"],)
+                    ).fetchone()
+                    _require(existing is None or existing[0] == record["chat"])
                 missing = {
-                    key: size
-                    for key, size in sizes.items()
-                    if not _present(blobs / key, size)
+                    key: size for key, size in sizes.items() if not matches(key, size)
                 }
                 reply = {"missing": list(missing)}
             elif op == "put" and pending is not None:
