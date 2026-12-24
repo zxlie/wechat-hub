@@ -139,5 +139,6 @@ def exercise(run, base, remote):
 if __name__ == "__main__":
     if sys.platform != "linux" or os.getuid() == 0 or not __debug__:
         raise SystemExit("Run as an unprivileged Linux user with assertions enabled")
-    with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+    # OpenSSH checks every parent up to the user's home for unsafe permissions.
+    with tempfile.TemporaryDirectory(dir=Path.home()) as folder:
         smoke(Path(folder))
