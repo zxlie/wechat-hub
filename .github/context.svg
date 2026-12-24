@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="426" viewBox="0 0 1040 426" role="img" aria-labelledby="title desc">
+  <title id="title">从微信开始，连接你的个人上下文</title>
+  <desc id="desc">实线表示已支持的路径。用户授权的微信导出记录和附件可同步到自托管 Hub，Agent 通过 MCP 查询特定会话的文字。虚线表示规划中的邮件、日历、文档和代码仓库。</desc>
+  <defs>
+    <radialGradient id="glow">
+      <stop stop-color="#184839"/>
+      <stop offset="1" stop-color="#101c28"/>
+    </radialGradient>
+    <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="9" cy="9" r="1" fill="#354756"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10 2 5Z" fill="#6ee7ae"/>
+    </marker>
+  </defs>
+  <rect width="1040" height="426" rx="22" fill="#101c28"/>
+  <ellipse cx="490" cy="208" rx="290" ry="204" fill="url(#glow)"/>
+  <rect x="10" y="10" width="1020" height="406" rx="18" fill="url(#dots)" opacity=".52"/>
+  <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" fill="#f0f6fa">
+    <!-- Data source and roadmap -->
+    <rect x="32" y="35" width="261" height="88" rx="14" fill="#103a33" stroke="#50c894" stroke-width="1.5"/>
+    <g fill="none" stroke="#7af3ba" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M52 65h32v22H67l-10 8v-8h-5z"/>
+      <path d="M60 73h16m-16 7h9"/>
+    </g>
+    <text x="101" y="73" font-size="23" font-weight="650">微信导出</text>
+    <text x="101" y="100" font-size="17" fill="#aff2d5">授权的消息和附件</text>
+    <rect x="32" y="148" width="261" height="242" rx="14" fill="#162634" stroke="#7b91a2" stroke-width="1.5" stroke-dasharray="6 6"/>
+    <text x="55" y="183" font-size="18" font-weight="600" fill="#b6c9db">规划中的信息源</text>
+    <g fill="none" stroke="#adc0d1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="56" y="207" width="26" height="19" rx="3"/>
+      <path d="m57 209 12 9 12-9"/>
+      <rect x="57" y="251" width="24" height="22" rx="3"/>
+      <path d="M57 259h24m-18-12v7m12-7v7m-11 11h3m5 0h3"/>
+      <path d="M59 294h13l7 7v17H59z M72 294v8h7m-15 5h9m-9 5h7"/>
+      <path d="m62 344-8 8 8 8m14-16 8 8-8 8m-4-19-6 22"/>
+    </g>
+    <g font-size="20" fill="#dae6f1">
+      <text x="101" y="224">邮件</text>
+      <text x="101" y="269">日历</text>
+      <text x="101" y="314">文档</text>
+      <text x="101" y="359">代码仓库</text>
+    </g>
+    <!-- Solid paths are live, dashed paths are planned. -->
+    <g fill="none" stroke-linecap="round">
+      <path d="M293 79H345Q365 79 365 99V146Q365 166 385 166H416" stroke="#6ee7ae" stroke-width="3" marker-end="url(#arrow)"/>
+      <path d="M293 269H416" stroke="#90a6bc" stroke-width="2.5" stroke-dasharray="6 7"/>
+      <path d="M644 214H772" stroke="#6ee7ae" stroke-width="3" marker-end="url(#arrow)"/>
+    </g>
+    <text x="367" y="58" text-anchor="middle" font-size="17" fill="#97f1c6">增量同步</text>
+    <text x="710" y="193" text-anchor="middle" font-size="17" fill="#97f1c6">MCP 查询</text>
+    <!-- Hub -->
+    <rect x="419" y="79" width="225" height="270" rx="20" fill="#12372f" stroke="#66dfaa" stroke-width="2"/>
+    <g fill="none" stroke="#8ef7c8" stroke-width="3" stroke-linejoin="round">
+      <ellipse cx="531" cy="134" rx="32" ry="11"/>
+      <path d="M499 134v43a32 11 0 0 0 64 0v-43m-64 21a32 11 0 0 0 64 0"/>
+    </g>
+    <g text-anchor="middle">
+      <text x="531" y="234" font-size="26" font-weight="650">个人 Hub</text>
+      <text x="531" y="270" font-size="18" fill="#c1ebd9">自己的 Mac 或服务器</text>
+      <text x="531" y="302" font-size="18" fill="#c1ebd9">按范围保存与检索</text>
+      <!-- Agent access is scoped to a single chat. -->
+      <rect x="775" y="79" width="233" height="270" rx="20" fill="#1a2b42" stroke="#88aeea" stroke-width="1.5"/>
+      <g fill="none" stroke="#a8c9ff" stroke-width="3" stroke-linejoin="round">
+        <path d="M881 121Q885 149 912 153Q885 157 881 185Q877 157 850 153Q877 149 881 121Z"/>
+        <path d="M918 114Q920 128 933 130Q920 132 918 146Q916 132 903 130Q916 128 918 114Z"/>
+      </g>
+      <text x="891" y="234" font-size="26" font-weight="650">你的 Agent</text>
+      <text x="891" y="270" font-size="18" fill="#c7dcff">只读查询指定会话</text>
+      <text x="891" y="302" font-size="18" fill="#c7dcff">用相关文字回答问题</text>
+    </g>
+  </g>
+</svg>

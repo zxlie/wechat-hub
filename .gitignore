@@ -8,5 +8,6 @@
 !/tests/
 !/tests/*.py
 !/.github/
+!/.github/context.svg
 !/.github/workflows/
 !/.github/workflows/test.yml
