@@ -22,7 +22,7 @@ WeChat Hub 默认每 5 分钟检查一次指定文件夹，只传输新增或变
 
 把下面这段话发给能在 Mac 上运行终端命令的 Agent。请先把 `~/WeChatExport` 换成你的导出目录，把 `my-hub` 换成你已验证的 SSH 主机别名。如果只想保存在这台 Mac 上，把「通过 SSH 同步到 my-hub」换成「只保存在本机」。
 
-> 请按照 https://github.com/zxlie/wechat-hub/blob/v0.2.2/AGENTS.md 安装 WeChat Hub，先检查 ~/WeChatExport 里的数据能否读取，再把所有会话最近 12 小时的消息和附件通过 SSH 同步到 my-hub，以后每 5 分钟自动更新，最后告诉我同步了多少条消息、哪些附件还没传完，不要展示聊天正文。
+> 请按照 https://github.com/zxlie/wechat-hub/blob/v0.2.3/AGENTS.md 安装 WeChat Hub，先检查 ~/WeChatExport 里的数据能否读取，再把所有会话最近 12 小时的消息和附件通过 SSH 同步到 my-hub，以后每 5 分钟自动更新，最后告诉我同步了多少条消息、哪些附件还没传完，不要展示聊天正文。
 
 安装前，Agent 会先用模拟数据测试程序，再检查你指定的文件夹。如果找不到可读的消息，它会在连接服务器前停下来。**演示通过只说明程序可以运行。** 要确认持续同步生效，请在导出目录出现新消息后，核对下一轮的同步结果。
 
@@ -44,8 +44,8 @@ WeChat Hub 默认每 5 分钟检查一次指定文件夹，只传输新增或变
 ### 1. 下载并测试
 
 ```sh
-git clone --depth 1 --branch v0.2.2 https://github.com/zxlie/wechat-hub.git "$HOME/.local/share/wechat-hub/v0.2.2"
-cd "$HOME/.local/share/wechat-hub/v0.2.2"
+git clone --depth 1 --branch v0.2.3 https://github.com/zxlie/wechat-hub.git "$HOME/.local/share/wechat-hub/v0.2.3"
+cd "$HOME/.local/share/wechat-hub/v0.2.3"
 python3 -B -m unittest discover
 python3 -B -m wechat_hub demo
 ```

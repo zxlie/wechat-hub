@@ -11,7 +11,7 @@ from pathlib import Path
 from .source import batches, open_media
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = "v0.2.2"
+RELEASE = "v0.2.3"
 REMOTE = (
     f'cd "$HOME/.local/share/wechat-hub/{RELEASE}" && python3 -B -m wechat_hub receive'
 )

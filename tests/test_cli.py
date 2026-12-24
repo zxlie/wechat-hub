@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 
@@ -69,7 +70,7 @@ class EndToEnd(unittest.TestCase):
     def test_simulated_ssh_transport(self):
         # Execute the real receiver command with an isolated remote HOME.
         remote = self.base / "remote"
-        dest = remote / ".local/share/wechat-hub/v0.2.2"
+        dest = remote / ".local/share/wechat-hub/v0.2.3"
         dest.parent.mkdir(parents=True)
         dest.symlink_to(Path(__file__).resolve().parents[1])
         ssh = self.base / "ssh"
@@ -85,7 +86,7 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(
             self.cli(*self.args, "--all-chats", "--host", "example")["accepted"], 1
         )
-        with sqlite3.connect(remote / ".wechat-hub/hub/hub.sqlite3") as db:
+        with closing(sqlite3.connect(remote / ".wechat-hub/hub/hub.sqlite3")) as db:
             self.assertEqual(
                 db.execute("select count(*) from messages").fetchone()[0], 1
             )

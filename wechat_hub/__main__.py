@@ -9,6 +9,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 
 from . import auto, hub, transport
@@ -187,7 +188,7 @@ def main(args):
         return
     if args.action == "search":
         db = home / "hub/hub.sqlite3"
-        with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as conn:
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
             conn.row_factory = sqlite3.Row
             return [
                 dict(row)
