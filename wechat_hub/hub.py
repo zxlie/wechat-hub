@@ -108,9 +108,21 @@ def _changed(db, matches, items):
 
 
 def _commit(db, records):
+    counts = dict(inserted=0, updated=0, retried=0)
     with db:
+        db.execute("BEGIN IMMEDIATE")
         for record in records:
             packed = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
+            fingerprint = hashlib.sha256(packed).hexdigest()
+            previous = db.execute(
+                "SELECT fingerprint FROM messages WHERE id=?", (record["id"],)
+            ).fetchone()
+            if previous is None:
+                counts["inserted"] += 1
+            elif previous[0] != fingerprint:
+                counts["updated"] += 1
+            else:
+                counts["retried"] += 1
             result = db.execute(
                 """INSERT INTO messages(id,chat,time,kind,text,media,fingerprint)
                 VALUES (:id,:chat,:time,:kind,:text,:media,:fingerprint)
@@ -120,10 +132,11 @@ def _commit(db, records):
                 {
                     **record,
                     "media": json.dumps(record["media"]),
-                    "fingerprint": hashlib.sha256(packed).hexdigest(),
+                    "fingerprint": fingerprint,
                 },
             )
             _require(result.rowcount == 1)
+    return counts
 
 
 def serve(root: Path, reader: BinaryIO, writer: BinaryIO) -> None:
@@ -191,8 +204,7 @@ def serve(root: Path, reader: BinaryIO, writer: BinaryIO) -> None:
                 del missing[digest]
                 reply = {"stored": True}
             elif op == "commit" and pending is not None:
-                _commit(db, pending)
-                reply = {"accepted": len(pending)}
+                reply = {"accepted": len(pending), **_commit(db, pending)}
                 pending = None
             elif op == "end" and pending is None:
                 reply = {"ok": True}

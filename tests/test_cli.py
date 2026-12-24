@@ -57,7 +57,10 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(self.cli("sync")["uploaded"], 1)
         rows[0]["text"] = "changed"
         self.write(rows)
-        self.assertEqual(self.cli("sync")["accepted"], 1)
+        changed = self.cli("sync")
+        self.assertEqual(
+            (changed["accepted"], changed["updated"], changed["inserted"]), (1, 1, 0)
+        )
         self.assertEqual(len(self.cli("search", "changed")), 1)
         self.assertEqual(self.cli("doctor")["receiver"], "ok")
         self.assertEqual(self.cli("verify")["records"], 104)
@@ -66,7 +69,7 @@ class EndToEnd(unittest.TestCase):
     def test_simulated_ssh_transport(self):
         # Execute the real receiver command with an isolated remote HOME.
         remote = self.base / "remote"
-        dest = remote / ".local/share/wechat-hub/v0.2.1"
+        dest = remote / ".local/share/wechat-hub/v0.2.2"
         dest.parent.mkdir(parents=True)
         dest.symlink_to(Path(__file__).resolve().parents[1])
         ssh = self.base / "ssh"

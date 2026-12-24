@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = "v0.2.1"
+RELEASE = "v0.2.2"
 URL = "https://github.com/zxlie/wechat-hub.git"
 
 

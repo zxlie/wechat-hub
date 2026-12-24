@@ -11,7 +11,7 @@ from pathlib import Path
 from .source import batches, open_media
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = "v0.2.1"
+RELEASE = "v0.2.2"
 REMOTE = (
     f'cd "$HOME/.local/share/wechat-hub/{RELEASE}" && python3 -B -m wechat_hub receive'
 )
@@ -88,7 +88,15 @@ def sync(home, cfg, stats=None):
     if stats is None:
         stats = {}
     stats.update(
-        scanned=0, messages=0, accepted=0, uploaded=0, unavailable=0, deferred=0
+        scanned=0,
+        messages=0,
+        accepted=0,
+        inserted=0,
+        updated=0,
+        retried=0,
+        uploaded=0,
+        unavailable=0,
+        deferred=0,
     )
     pending = set()
     uploads = []
@@ -115,9 +123,12 @@ def sync(home, cfg, stats=None):
             if not records:
                 continue
             missing = set(call("plan", records=records)["missing"])
-            if call("commit")["accepted"] != len(records):
+            receipt = call("commit")
+            if receipt["accepted"] != len(records):
                 raise RuntimeError("Incomplete batch")
             stats["accepted"] += len(records)
+            for key in ("inserted", "updated", "retried"):
+                stats[key] += receipt[key]
             if missing:
                 uploads.append(
                     [

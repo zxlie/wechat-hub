@@ -70,11 +70,11 @@ class ReceiverTests(unittest.TestCase):
             replies,
             [
                 {"missing": [self.sha]},
-                {"accepted": 1},
+                {"accepted": 1, "inserted": 1, "updated": 0, "retried": 0},
                 {"changed": ["one"]},
                 {"missing": [self.sha]},
                 {"stored": True},
-                {"accepted": 1},
+                {"accepted": 1, "inserted": 0, "updated": 0, "retried": 1},
                 {"changed": []},
                 {"ok": True},
             ],
