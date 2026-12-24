@@ -1,0 +1,9 @@
+*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/AGENTS.md
+!/wechat_hub/
+!/wechat_hub/*.py
+!/tests/
+!/tests/*.py
